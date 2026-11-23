@@ -5,6 +5,7 @@ import scripts.game as game
 import scripts.menu as menu
 import scripts.settings as settings
 
+from scripts.barry_agent import AgentInfo
 
 class Main:
     def __init__(self):
@@ -36,7 +37,9 @@ class Main:
         self.menu = menu.Menu(self)
 
         self.already_instantiated_game = False
-
+        
+        self.agent_info = None
+        
     def main_loop(self):
         while self.in_menu:
             self.update_dt()
@@ -44,7 +47,8 @@ class Main:
 
         while self.playing:  # gameplay loop
             self.update_dt()
-            self.game.update_game(self)
+            self.agent_info = AgentInfo(self.game)
+            self.game.update_game(self, self.agent_info)
 
     def update_dt(self):
         self.dt = self.clock.tick(settings.FPS) / 1000  # delta time in seconds | cap fps

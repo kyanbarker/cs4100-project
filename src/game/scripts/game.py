@@ -7,6 +7,7 @@ import scripts.tools as tools
 import scripts.settings as settings
 import scripts.particle_generator as particle_generator
 
+from scripts.barry_agent import AgentInfo, BigBarry
 
 class Game:
 
@@ -138,11 +139,15 @@ class Game:
 
         # self.main.dt = 0  # TEST, make game freeze until loaded
 
-    def update_game(self, main):
+    def update_game(self, main, agent_info: AgentInfo):
         self.main = main
 
         # self.timer += self.main.dt
-
+        
+        # post the chosen agent action
+        chosen_event = BigBarry.get_action(self, agent_info)
+        pygame.event.post(chosen_event)
+        
         self.check_events(main)
         if self.paused:
             self.main.dt = 0
@@ -241,7 +246,8 @@ class Game:
 
     def create_obstacle(self):
         # [rect object, relative position] TODO change 100% random y to choose from a list
-        return [self.obstacles_surface.get_rect(center=(0, random.randint(180, 554))), settings.FIRST_OBSTACLE_OFFSET - self.foreground_pos_x]
+        obstacle = [self.obstacles_surface.get_rect(center=(0, random.randint(180, 554))), settings.FIRST_OBSTACLE_OFFSET - self.foreground_pos_x]
+        return obstacle
 
     ################## COLLISION ##################
 
