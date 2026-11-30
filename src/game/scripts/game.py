@@ -134,27 +134,39 @@ class Game:
         self.button_play_again = tools.Button(self.main.screen, self.play_again_image, (settings.WIDTH * 9.5 // 13, 320), 'center')
         self.button_shop = tools.Button(self.main.screen, self.shop_image, (settings.WIDTH * 9.5 // 13, 416), 'center')
 
+        ####################### BARRY AGENT #####################
+        self.seeded_rng = random.Random(12)
+        self.object_list_len = 0
+        self.is_training = False
+        self.reward = 0
+        
         ####################### LOAD SAVE #######################
         self.load_save()
 
         # self.main.dt = 0  # TEST, make game freeze until loaded
 
-    def update_game(self, main, agent_info: AgentInfo):
+    def update_game(self, main, barry_agent: BigBarry, agent_info: AgentInfo=None, is_training:bool=False):
         self.main = main
-
+        self.is_training = is_training
         # self.timer += self.main.dt
         
-        # post the chosen agent action
-        chosen_event = BigBarry.get_action(self, agent_info)
-        pygame.event.post(chosen_event)
-        
+        # chosen event is a boolen
+        chosen_event = None
+        if self.is_training:
+            chosen_event = barry_agent.getAction(agent_info)
+            self.is_moving_up = chosen_event
+         
         self.check_events(main)
         if self.paused:
             self.main.dt = 0
         self.check_obstacles()
         self.move_things()
-        self.check_rockets()
-        self.rocket_spawner.update((self.player_pos_x, self.player_pos_y))
+        
+        # no rockets if training
+        if not self.is_training:
+            self.check_rockets()
+            self.rocket_spawner.update((self.player_pos_x, self.player_pos_y))
+            
         if self.dead:
             self.draw_deathscreen()
         else:
@@ -165,6 +177,17 @@ class Game:
 
         self.check_paused()
         pygame.display.update()
+        
+        next_state = self
+        self.reward += 1
+        reward = self.reward if next_state.dead == False else -100
+        barry_agent.update(state=agent_info, 
+                           action=chosen_event, 
+                           nextState=AgentInfo(next_state), 
+                           reward=reward)
+        
+        # return training information
+        return 
 
     ################## MOVE ##################
 
@@ -246,7 +269,13 @@ class Game:
 
     def create_obstacle(self):
         # [rect object, relative position] TODO change 100% random y to choose from a list
-        obstacle = [self.obstacles_surface.get_rect(center=(0, random.randint(180, 554))), settings.FIRST_OBSTACLE_OFFSET - self.foreground_pos_x]
+        if self.is_training:
+            zapper_pos = self.seeded_rng.randint(180, 554)
+        else:
+            # unseeded
+            zapper_pos = random.randint(180, 554)
+                
+        obstacle = [self.obstacles_surface.get_rect(center=(0, zapper_pos)), settings.FIRST_OBSTACLE_OFFSET - self.foreground_pos_x]
         return obstacle
 
     ################## COLLISION ##################

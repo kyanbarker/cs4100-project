@@ -35,15 +35,15 @@ class Menu:
         self.button_sound = tools.Button(self.main.screen, self.sound_on_image, (1206, 20))
         self.button_music = tools.Button(self.main.screen, self.music_on_image, (1144, 20))
 
-    def update_menu(self, main):
+    def update_menu(self, main, is_training):
         self.main = main
 
         if self.current_menu == 'MainMenu':
-            self.main_menu.update()
+            self.main_menu.update(is_training)
         elif self.current_menu == 'Shop':
-            self.shop.update()
+            self.shop.update(is_training)
         elif self.current_menu == 'Credits':
-            self.credits.update()
+            self.credits.update(is_training)
 
         pygame.mixer.music.set_volume(self.main.global_volume * self.main.music_volume)
 
@@ -123,14 +123,14 @@ class MainMenu:
         self.button_quit = tools.Button(self.menu.main.screen, self.quit_image, (settings.WIDTH / 2, 589), 'center')
         self.button_sound_on = tools.Button(self.menu.main.screen, self.sound_on_image, (1234, 0))
 
-    def update(self):
+    def update(self, is_training=False):
         self.check_events()
 
         self.menu.draw_background()
         self.draw_logo()
         self.draw_buttons()
 
-        self.check_buttons_interactions()
+        self.check_buttons_interactions(is_training)
 
     def check_events(self):
         for event in pygame.event.get():  # go through all events
@@ -155,8 +155,8 @@ class MainMenu:
         self.button_quit.draw()
         self.menu.draw_sound_music_buttons()
 
-    def check_buttons_interactions(self):
-        if self.button_play_game.check_collision():
+    def check_buttons_interactions(self, is_training:bool):
+        if self.button_play_game.check_collision() or is_training:
             self.menu.main.game = game.Game(self.menu.main)  # instantiate game
             self.menu.main.playing = True
             self.menu.main.in_menu = False

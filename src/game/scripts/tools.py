@@ -1,8 +1,9 @@
 # common functions in different game states
 
+import random
 import pygame
-import scripts.settings as settings
 
+import scripts.settings as settings
 
 def draw_text(screen_surface, text, align, size, pos, color=settings.WHITE, background=None):
     font = pygame.font.Font(settings.DEFAULT_FONT_LOC, size)
@@ -18,6 +19,9 @@ def draw_text(screen_surface, text, align, size, pos, color=settings.WHITE, back
         raise ValueError('Align option not valid')
     screen_surface.blit(text_surface, text_rect)
 
+def flipCoin(p):
+    r = random.random()
+    return r < p
 
 class Button:
     def __init__(self, screen, image, pos, align='topleft', scale=1.0):
