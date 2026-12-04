@@ -51,7 +51,13 @@ class BarryTraining():
         self.training_frame_rate = 100
         self.training_loops = 200
         self.agent = agent
-        
+
+        # per-episode multiplicative decay and floors (evaluate_barry.py overrides these)
+        self.epsilon_decay = 0.998
+        self.epsilon_min = 0.01
+        self.alpha_decay = 0.999
+        self.alpha_min = 0.0005
+
     def main_loop(self):
         while self.in_menu:
             self.update_dt()
@@ -63,8 +69,8 @@ class BarryTraining():
             print(f"Episode {episode}/{self.training_loops} | score: {score:.0f} | eps: {self.agent.epsilon:.3f} | alpha: {self.agent.alpha:.5f}")
             
             # decay exploration and learning rate over time
-            self.agent.epsilon = max(0.01, self.agent.epsilon * 0.998)
-            self.agent.alpha = max(0.0005, self.agent.alpha * 0.999)
+            self.agent.epsilon = max(self.epsilon_min, self.agent.epsilon * self.epsilon_decay)
+            self.agent.alpha = max(self.alpha_min, self.agent.alpha * self.alpha_decay)
 
         # watch the trained model
         print("Training done --")

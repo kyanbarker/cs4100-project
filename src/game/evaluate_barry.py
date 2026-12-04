@@ -116,6 +116,13 @@ def run_job(job):
     agent = BigBarry()
     trainer = BarryTraining(agent)
 
+    # hyperparameter overrides from the command line (None = keep the code's own value)
+    for name, target, attr in (("epsilon", agent, "epsilon"), ("alpha", agent, "alpha"),
+                               ("epsilon_decay", trainer, "epsilon_decay"), ("alpha_decay", trainer, "alpha_decay"),
+                               ("epsilon_min", trainer, "epsilon_min"), ("alpha_min", trainer, "alpha_min")):
+        if job.get(name) is not None:
+            setattr(target, attr, job[name])
+
     if job["name"] == "baselines":
         while trainer.in_menu:  # the same menu skip main_loop does
             trainer.update_dt()
@@ -236,9 +243,18 @@ def main():
     p.add_argument("--jobs", type=int, default=1, help="training runs to do in parallel (default: 1)")
     p.add_argument("--out", help="also write every run as JSON lines to this file")
     p.add_argument("--verbose", action="store_true", help="keep BarryTraining's per-episode printout")
+    p.add_argument("--epsilon", type=float, default=None, help="starting exploration rate (default: 0.5)")
+    p.add_argument("--epsilon-decay", type=float, default=None, help="epsilon multiplier per episode (default: 0.998)")
+    p.add_argument("--epsilon-min", type=float, default=None, help="epsilon floor (default: 0.01)")
+    p.add_argument("--alpha", type=float, default=None, help="starting learning rate (default: 0.01)")
+    p.add_argument("--alpha-decay", type=float, default=None,
+                   help="alpha multiplier per episode (default: 0.999); 1.0 keeps alpha constant")
+    p.add_argument("--alpha-min", type=float, default=None, help="alpha floor (default: 0.0005)")
     args = p.parse_args()
 
-    common = {"cap": args.cap, "verbose": args.verbose}
+    common = {"cap": args.cap, "verbose": args.verbose, "epsilon": args.epsilon, "epsilon_decay": args.epsilon_decay,
+              "epsilon_min": args.epsilon_min, "alpha": args.alpha, "alpha_decay": args.alpha_decay,
+              "alpha_min": args.alpha_min}
     jobs = [dict(common, name=f"seed {s}", seed=s, episodes=args.episodes, test_runs=args.test_runs,
                  checkpoints=set(args.checkpoints), checkpoint_runs=args.checkpoint_runs) for s in args.seeds]
     if args.baselines:
