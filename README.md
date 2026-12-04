@@ -12,6 +12,8 @@
   - `docs/jetpack-goodride.md`: how the game represents and updates states, actions and physics, including the transition function
   - `docs/agents.md`: documentation for `src/agents/`
   - `docs/adaptation-plan.md`: plan for connecting the game to the generic code
+  - `docs/change-log.md`: every change the team made to the fork, the Barry agent comparison and the milestone test results (Dec 4)
+  - `docs/milestone-progress-report.md`: the 12/4 milestone report (Report, Reflect, Replan); its chart is `docs/milestone-learning-curve.png`
 - `src/`
   - `game/`
     - A forked GitHub repository containing a python clone of jetpack joyride.
