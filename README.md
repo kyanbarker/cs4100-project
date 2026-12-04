@@ -15,6 +15,7 @@
 - `src/`
   - `game/`
     - A forked GitHub repository containing a python clone of jetpack joyride.
+    - `evaluate_barry.py`: trains the Barry agent without a window and measures the 12/4 milestone (share of test runs that pass 10 zappers). Run from `src/game`: `python evaluate_barry.py --help`
   - `agents/`
     - General code for solving search, mdp and rl problems (not specific to jetpack joyride):
       - `search.py`
