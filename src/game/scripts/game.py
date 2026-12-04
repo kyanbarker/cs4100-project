@@ -7,7 +7,6 @@ import scripts.tools as tools
 import scripts.settings as settings
 import scripts.particle_generator as particle_generator
 
-from scripts.barry_agent import AgentInfo, BigBarry
 
 class Game:
 
@@ -139,22 +138,20 @@ class Game:
         self.object_list_len = 0
         self.is_training = False
         self.reward = 0
+        self.collided = False  # set the same frame Barry hits a zapper (self.dead lags a frame behind)
         
         ####################### LOAD SAVE #######################
         self.load_save()
 
         # self.main.dt = 0  # TEST, make game freeze until loaded
 
-    def update_game(self, main, barry_agent: BigBarry, agent_info: AgentInfo=None, is_training:bool=False):
+    def update_game(self, main, action: bool=None, is_training:bool=False):
         self.main = main
         self.is_training = is_training
         # self.timer += self.main.dt
-        
-        # chosen event is a boolen
-        chosen_event = None
+
         if self.is_training:
-            chosen_event = barry_agent.getAction(agent_info)
-            self.is_moving_up = chosen_event
+            self.is_moving_up = action
          
         self.check_events(main)
         if self.paused:
@@ -167,27 +164,21 @@ class Game:
             self.check_rockets()
             self.rocket_spawner.update((self.player_pos_x, self.player_pos_y))
             
-        if self.dead:
-            self.draw_deathscreen()
-        else:
-            self.draw_score_gui()
+        # main.render is False while Barry trains headless (see BarryTraining); the normal game always renders
+        render = getattr(self.main, 'render', True)
+        if render:
+            if self.dead and not self.is_training:
+                self.draw_deathscreen()
+            else:
+                self.draw_score_gui()
         self.check_collisions()
         self.update_x_velocity()
-        self.debug()
+        if render:
+            self.debug()
+            self.check_paused()
+            pygame.display.update()
 
-        self.check_paused()
-        pygame.display.update()
-        
-        next_state = self
-        self.reward += 1
-        reward = self.reward if next_state.dead == False else -100
-        barry_agent.update(state=agent_info, 
-                           action=chosen_event, 
-                           nextState=AgentInfo(next_state), 
-                           reward=reward)
-        
-        # return training information
-        return 
+        return self.is_training and self.collided
 
     ################## MOVE ##################
 
@@ -269,11 +260,11 @@ class Game:
 
     def create_obstacle(self):
         # [rect object, relative position] TODO change 100% random y to choose from a list
-        if self.is_training:
-            zapper_pos = self.seeded_rng.randint(180, 554)
-        else:
-            # unseeded
-            zapper_pos = random.randint(180, 554)
+        # if self.is_training:
+        #     zapper_pos = self.seeded_rng.randint(180, 554)
+        # else:
+        #     # unseeded
+        zapper_pos = random.randint(180, 554)
                 
         obstacle = [self.obstacles_surface.get_rect(center=(0, zapper_pos)), settings.FIRST_OBSTACLE_OFFSET - self.foreground_pos_x]
         return obstacle
@@ -294,6 +285,7 @@ class Game:
             if obstacle_collision_rect.colliderect(self.player_rect):  # check if any obstacle is colliding with player
                 pygame.event.post(self.died)
                 self.died_by = 'eletricity'
+                self.collided = True
 
             # DEBUG HITBOX
             if settings.DEBUG and settings.DEBUG_HIT_BOXES:

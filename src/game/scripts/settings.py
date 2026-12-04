@@ -11,6 +11,11 @@ WIDTH = 1280
 HEIGHT = 720
 FPS = 300
 
+# fixed physics step for the agent (training AND eval use this so physics are identical)
+AGENT_FPS = 60
+AGENT_DT = 1 / AGENT_FPS
+FRAME_SKIP = 10  # agent picks a new action every FRAME_SKIP frames and holds it in between
+
 # player settings
 DEFAULT_X_VELOCITY = 480
 MAX_X_VELOCITY = 690

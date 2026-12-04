@@ -1,10 +1,11 @@
 """
 The Big zaddy Barry agent class.
 """
-import math
 import random
 
-from scripts.settings import MAX_HEIGHT, MIN_HEIGHT, WIDTH
+import pygame
+
+from scripts.settings import AGENT_DT, FRAME_SKIP, GRAVITY, MAX_HEIGHT, MIN_HEIGHT, WIDTH
 from scripts.tools import flipCoin
 
 class AgentInfo():
@@ -21,69 +22,106 @@ class AgentInfo():
         
         self.is_moving_up:bool = game.is_moving_up
         
-        self.obstacles_list:list[list] = game.obstacles_list
+        # copy the rects: the game moves obstacles in place, which would silently change this saved state
+        self.obstacles_list:list[list] = [[ob[0].copy(), ob[1]] for ob in game.obstacles_list]
+        self.player_height:int = game.player_rect.height
+        self.player_width:int = game.player_rect.width
+
+        # same y values the game clamps barry to in Game.move_things
+        self.floor_y:int = MIN_HEIGHT - game.player_surface.get_size()[0]
+        self.ceiling_y:int = MAX_HEIGHT
 
 class BigBarry():
     def __init__(self) -> None:
+        # ONE set of weights shared by both actions. The features themselves depend on the action
+        # (we simulate where barry ends up if he holds it), like the Pacman feature extractor.
+        # Before, both actions saw the exact same features with separate weights, so the difference
+        # Q(up) - Q(down) was basically just the difference in bias weights -> greedy barry picked the
+        # same action every single frame during eval and never moved.
         self.weights = {
-            "player_pos_y": 1,
-            "player_vel_x": 1,
-            "player_vel_y": 1,
-            "dx_to_next_zap": 1,
-            "dy_to_next_zap": 1,
-            "dx_to_other_zap": 1,
-            "dy_to_other_zap": 1,
-            "d_to_ceiling": 1,
-            "d_to_floor": 1,
+            "bias": 0,
+            "hits_zap": 0,
+            "trapped": 0,
+            "danger_after": 0,
+            "on_floor_after": 0,
+            "on_ceiling_after": 0,
         }
         
-        self.alpha = 0.002 # learning rate
-        self.epsilon = 0.05 # exploration rate
-        self.discount = 0.9 # must be < 1 or Q-values grow without bound
-        
-    def barryFeetExtractor(self, state: AgentInfo, action: bool) -> dict[str, int]: 
-        px = state.player_pos_x
-        py = state.player_pos_y
-        
-        obstacle_distances = []
+        self.alpha = 0.01 # learning rate
+        self.epsilon = 0.5 # exploration rate (decayed each episode in barry_training)
+        self.discount = 0.99 # per decision (one decision = FRAME_SKIP frames); must be < 1 or Q-values grow without bound
+
+    @staticmethod
+    def simulate(state: AgentInfo, y: float, vel_y: float, shift: float, action: bool, frames: int):
+        """
+        Replays Game.move_things' vertical physics for `frames` frames while holding `action`.
+        `shift` = how far zappers have already scrolled left (pixels) from where they are in `state`.
+        Returns (y, vel_y, shift, hit) where hit is True if barry touches a zapper on the way.
+        """
+        dt = AGENT_DT
+        accel = GRAVITY * dt * state.player_vel_x * 1.8
+        scroll = state.player_vel_x * dt * 1.1
+        hit = False
+        for _ in range(frames):
+            shift += scroll
+            vel_y += -accel if action else accel
+            if y < state.ceiling_y:
+                y, vel_y = state.ceiling_y, 0
+            elif y > state.floor_y:
+                y, vel_y = state.floor_y, 0
+            else:
+                y += vel_y * dt
+            if not hit:
+                barry = pygame.Rect(state.player_pos_x, int(y), state.player_width, state.player_height)
+                for ob in state.obstacles_list:
+                    r = ob[0]
+                    hitbox = pygame.Rect(int(r.x - shift) + 25, r.y + 18, r.width - 50, r.height - 36)
+                    if hitbox.colliderect(barry):
+                        hit = True
+                        break
+        return y, vel_y, shift, hit
+
+    def barryFeetExtractor(self, state: AgentInfo, action: bool) -> dict[str, float]:
+        # where is barry after holding this action for one decision (FRAME_SKIP frames)?
+        y, vel_y, shift, hits_zap = self.simulate(state, state.player_pos_y, state.player_vel_y, 0, action, FRAME_SKIP)
+
+        # after that, can barry still escape? try holding up or down for the next few decisions
+        trapped = 0
+        if not hits_zap:
+            escapes = [not self.simulate(state, y, vel_y, shift, a, FRAME_SKIP * 6)[3] for a in (True, False)]
+            trapped = 0 if any(escapes) else 1
+
+        danger = self.dangerAt(state, y, shift)
+
+        return {
+            "bias": 1,
+            "hits_zap": 1 if hits_zap else 0,
+            "trapped": trapped,
+            "danger_after": danger,
+            "on_floor_after": 1 if y >= state.floor_y else 0,
+            "on_ceiling_after": 1 if y <= state.ceiling_y else 0,
+        }
+
+    def dangerAt(self, state: AgentInfo, y: float, shift: float) -> float:
+        """
+        0 if barry (at height y) isn't lined up with the next zapper, otherwise goes from 0
+        (a screen away) to 1 (touching). Uses the same shrunk hitbox as Game.obstacles_check_collision.
+        """
+        barry_top = y
+        barry_bottom = y + state.player_height
+        barry_right = state.player_pos_x + state.player_width
+        danger = 0
         for ob in state.obstacles_list:
-            ob_x_pos = ob[0][0]
-            ob_y_pos = ob[0][1]
-            # grab all (x, y) positions for obstacles in front of player
-            if px < ob_x_pos:
-                # only should be around max 2 obstacles in front of player
-                if len(obstacle_distances) < 2:
-                    obstacle_distances += [(ob_x_pos, ob_y_pos)]
-
-        # pad obstacle_distances if less than 2 obstacles in front of player
-        while len(obstacle_distances) < 2:
-            obstacle_distances += [(0, 0)]
-        
-        dist_x_to_next_zap = obstacle_distances[0][0] - px
-        dist_y_to_next_zap = obstacle_distances[0][1] - py
-        dist_x_to_other_zap = obstacle_distances[1][0] - px
-        dist_y_to_other_zap = obstacle_distances[1][1] - py
-        
-        dist_to_ceiling = MAX_HEIGHT - py
-        dist_to_floor = MIN_HEIGHT - py
-        
-        def sigmoid(x):
-            return 1 / (1 + math.exp(-x))
-        reduction_factor = WIDTH # scale pixel values to ~[-1, 1] so weights don't diverge
-
-        features = {
-            "player_pos_y": state.player_pos_y / reduction_factor,
-            "player_vel_x": state.player_vel_x / reduction_factor,
-            "player_vel_y": state.player_vel_y / reduction_factor,
-            "dx_to_next_zap": dist_x_to_next_zap / reduction_factor,
-            "dy_to_next_zap": dist_y_to_next_zap / reduction_factor,
-            "dx_to_other_zap": dist_x_to_other_zap / reduction_factor,
-            "dy_to_other_zap": dist_y_to_other_zap / reduction_factor,
-            "d_to_ceiling": sigmoid(dist_to_ceiling),
-            "d_to_floor": sigmoid(dist_to_floor)
-        }
-        
-        return features
+            r = ob[0]
+            if r.right - shift <= state.player_pos_x:
+                continue  # already passed
+            hit_top = r.y + 18
+            hit_bottom = r.bottom - 18
+            lined_up = barry_bottom > hit_top and barry_top < hit_bottom
+            dx = (r.x - shift + 25) - barry_right
+            closeness = max(0, min(1, 1 - dx / WIDTH))
+            danger = max(danger, closeness if lined_up else 0)
+        return danger
     
     def getLegalActions(self, state):
         # always can go up or down
@@ -100,15 +138,19 @@ class BigBarry():
         features = self.barryFeetExtractor(state, action)
         return sum(self.weights[feature] * value for feature, value in features.items())
     
-    def update(self, state, action, nextState, reward):
+    def update(self, state, action, nextState, reward, done:bool):
         """
            Should update your weights based on transition
         """
         features = self.barryFeetExtractor(state, action)
-        difference = (reward + self.discount * self.computeValueFromQValues(nextState)) - self.getQValue(state, action)
+        if not done:
+            difference = (reward + self.discount * self.computeValueFromQValues(nextState)) - self.getQValue(state, action)
+        else:
+            # barry died, so there is no future value to add
+            difference = reward - self.getQValue(state, action)
         for feature, prev_weight in features.items():
-            self.weights[feature] += self.alpha * difference * prev_weight 
-            
+            self.weights[feature] += self.alpha * difference * prev_weight
+
     def computeValueFromQValues(self, state):
         """
           Returns max_action Q(state,action)
@@ -132,11 +174,10 @@ class BigBarry():
             return None
         qValues = [(self.getQValue(state, action), action) for action in legalActions]
         bestValue = max(q for q, _ in qValues)
-        print("Best val: ", bestValue)
         bestActions = [action for q, action in qValues if q == bestValue]
         return random.choice(bestActions)
     
-    def getAction(self, state):
+    def getAction(self, state, is_evaluating: bool=False):
         """
           Compute the action to take in the current state.  With
           probability self.epsilon, we should take a random action and
@@ -152,7 +193,11 @@ class BigBarry():
         action = None
         if not legalActions:
             return None
-        if flipCoin(self.epsilon):
+        
+        if is_evaluating:
+            action = self.computeActionFromQValues(state)
+        elif flipCoin(self.epsilon): # choose with epsilon probability
+            # no need to hold random actions here: barry_training already holds every action for FRAME_SKIP frames
             action = random.choice(legalActions)
         else:
             action = self.computeActionFromQValues(state)
